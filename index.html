@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AEGIS // LIVE THREAT MAP</title>
+  <title>LIVE THREAT MAP</title>
   <meta name="description" content="Real-time Cyber Security Operations Center (SOC) Global Threat Map built for Cloudflare Pages." />
 
   <!-- Fonts: Inter (UI) & JetBrains Mono (Telemetry) -->
@@ -222,7 +222,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="font-mono font-bold text-xs sm:text-sm tracking-wider text-slate-100">
-              AEGIS <span class="text-sky-400">//</span> LIVE THREAT MAP
+              LIVE THREAT MAP
             </h1>
             <span id="status-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
               <span id="status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
@@ -232,7 +232,7 @@
           <div class="flex items-center gap-2 text-[11px] font-mono text-slate-400 mt-0.5">
             <span id="utc-clock" class="tabular-nums text-slate-300">00:00:00 UTC</span>
             <span class="text-slate-600">|</span>
-            <span id="feed-mode-indicator" class="text-sky-400/90">SIMULATED TELEMETRY</span>
+            <span id="feed-mode-indicator" class="text-sky-400/90">API: /api/threats</span>
           </div>
         </div>
       </div>
@@ -296,15 +296,15 @@
           <span id="label-wallboard" class="hidden lg:inline">Wallboard</span>
         </button>
 
-        <!-- Data Source Settings Modal Trigger -->
-        <button id="btn-datasource" type="button" title="Configure Live API / Data Source" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/35 transition cursor-pointer">
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <ellipse cx="12" cy="5" rx="9" ry="3" />
-            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-          </svg>
-          <span class="hidden sm:inline">Data Source</span>
-        </button>
+        <!-- Live API / Simulated Segmented Toggle -->
+        <div class="inline-flex items-center rounded-lg bg-slate-900/90 p-0.5 border border-slate-700/70 text-[11px] font-mono" role="group" aria-label="Telemetry Data Source">
+          <button id="btn-mode-live" type="button" class="px-2.5 py-1 rounded-md bg-sky-500/20 text-sky-300 font-semibold border border-sky-400/40 transition cursor-pointer">
+            Live API
+          </button>
+          <button id="btn-mode-sim" type="button" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 border border-transparent transition cursor-pointer">
+            Simulated
+          </button>
+        </div>
       </div>
     </div>
 
@@ -398,100 +398,6 @@
       </div>
     </div>
   </section>
-
-  <!-- ===================================================================== -->
-  <!-- DATA SOURCE / CLOUDFLARE PAGES API MODAL                               -->
-  <!-- ===================================================================== -->
-  <div id="datasource-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div class="glass-panel rounded-2xl w-full max-w-2xl border border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-      <!-- Modal Header -->
-      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-700/70 bg-slate-900/60">
-        <div class="flex items-center gap-2.5">
-          <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
-          <h3 class="font-mono font-bold text-sm text-slate-100 tracking-wide">DATA SOURCE // CLOUDFLARE PAGES INTEGRATION</h3>
-        </div>
-        <button id="btn-close-modal" type="button" class="text-slate-400 hover:text-slate-100 p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer" aria-label="Close modal">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <!-- Modal Body -->
-      <div class="p-5 overflow-y-auto soc-scroll space-y-5 text-sm">
-        <!-- Mode Selector -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label class="relative flex items-start gap-3 p-3.5 rounded-xl border border-slate-700/80 bg-slate-900/50 cursor-pointer hover:border-sky-400/50 transition">
-            <input type="radio" name="feedMode" value="simulated" checked class="mt-1 accent-sky-400" />
-            <div>
-              <div class="font-semibold text-slate-100 text-xs sm:text-sm">Simulated Live Telemetry</div>
-              <p class="text-xs text-slate-400 mt-0.5">Works immediately out-of-the-box with realistic global data center coordinates and threat distributions.</p>
-            </div>
-          </label>
-
-          <label class="relative flex items-start gap-3 p-3.5 rounded-xl border border-slate-700/80 bg-slate-900/50 cursor-pointer hover:border-sky-400/50 transition">
-            <input type="radio" name="feedMode" value="custom" class="mt-1 accent-sky-400" />
-            <div>
-              <div class="font-semibold text-slate-100 text-xs sm:text-sm">Custom JSON Endpoint</div>
-              <p class="text-xs text-slate-400 mt-0.5">Poll a Cloudflare Pages Function (e.g., <code class="text-sky-300 font-mono">/api/threats</code>) connected to Cloudflare Radar or AbuseIPDB.</p>
-            </div>
-          </label>
-        </div>
-
-        <!-- Custom Endpoint Settings -->
-        <div id="custom-endpoint-fields" class="space-y-3 p-4 rounded-xl bg-slate-950/60 border border-slate-800 opacity-50 pointer-events-none transition">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div class="sm:col-span-2">
-              <label for="api-url-input" class="block font-mono text-[11px] uppercase text-slate-400 mb-1">JSON Endpoint URL</label>
-              <input id="api-url-input" type="text" value="/api/threats" placeholder="/api/threats" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs focus:outline-none focus:border-sky-400" />
-            </div>
-            <div>
-              <label for="api-interval-input" class="block font-mono text-[11px] uppercase text-slate-400 mb-1">Poll Interval (ms)</label>
-              <input id="api-interval-input" type="number" min="1000" max="60000" step="500" value="3000" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs focus:outline-none focus:border-sky-400" />
-            </div>
-          </div>
-          <div id="api-status-msg" class="hidden text-xs font-mono px-3 py-2 rounded-lg border"></div>
-        </div>
-
-        <!-- Expected JSON Schema Reference -->
-        <div>
-          <div class="flex items-center justify-between mb-2">
-            <span class="font-mono text-[11px] uppercase tracking-wider text-slate-300">Expected JSON Response Schema</span>
-            <button id="btn-copy-schema" type="button" class="font-mono text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition cursor-pointer">
-              Copy Schema
-            </button>
-          </div>
-          <pre id="json-schema-code" class="p-3.5 rounded-xl bg-[#04070f] border border-slate-800 font-mono text-[11px] text-slate-300 overflow-x-auto soc-scroll leading-relaxed">{
-  "events": [
-    {
-      "id": "evt_98421",
-      "type": "ddos", // "ddos" | "malware" | "bruteforce" | "exploit" | "phishing"
-      "sourceIp": "185.220.101.42",
-      "origin": { "city": "Frankfurt", "country": "Germany", "code": "DE", "lat": 50.11, "lon": 8.68 },
-      "target": { "city": "Ashburn", "country": "United States", "code": "US", "lat": 39.04, "lon": -77.49 },
-      "port": "UDP/53",
-      "severity": "CRIT", // "CRIT" | "HIGH" | "MED" | "LOW"
-      "timestamp": "2026-11-28T01:27:00Z"
-    }
-  ]
-}</pre>
-          <p class="text-[11px] text-slate-400 mt-2">
-            Deploy tip: Place a Cloudflare Pages Function at <code class="font-mono text-sky-300">functions/api/threats.js</code> in your repository to proxy live threat feeds without exposing API keys to the browser.
-          </p>
-        </div>
-      </div>
-
-      <!-- Modal Footer -->
-      <div class="flex items-center justify-end gap-2.5 px-5 py-3 border-t border-slate-700/70 bg-slate-900/60">
-        <button id="btn-cancel-modal" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition cursor-pointer">
-          Cancel
-        </button>
-        <button id="btn-apply-datasource" type="button" class="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 transition shadow-lg shadow-sky-500/20 cursor-pointer">
-          Apply Configuration
-        </button>
-      </div>
-    </div>
-  </div>
 
   <!-- Toast Notification (Replaces alert()) -->
   <div id="toast-notification" class="fixed top-20 right-4 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 glass-panel rounded-lg px-3.5 py-2 text-xs font-mono text-sky-200 border border-sky-400/40 shadow-xl">
@@ -607,7 +513,7 @@
         wallboardMode: false,
         streamCollapsed: false,
         leaderboardTab: 'origins', // 'origins' | 'targets'
-        feedMode: 'simulated',     // 'simulated' | 'custom'
+        feedMode: 'live',          // 'live' | 'simulated'
         apiUrl: '/api/threats',
         apiIntervalMs: 3000,
         apiTimerId: null,
@@ -692,18 +598,9 @@
         btnClearLog: document.getElementById('btn-clear-log'),
         btnToggleStream: document.getElementById('btn-toggle-stream'),
 
-        // Modal
-        btnDatasource: document.getElementById('btn-datasource'),
-        modal: document.getElementById('datasource-modal'),
-        btnCloseModal: document.getElementById('btn-close-modal'),
-        btnCancelModal: document.getElementById('btn-cancel-modal'),
-        btnApplyDatasource: document.getElementById('btn-apply-datasource'),
-        customEndpointFields: document.getElementById('custom-endpoint-fields'),
-        apiUrlInput: document.getElementById('api-url-input'),
-        apiIntervalInput: document.getElementById('api-interval-input'),
-        apiStatusMsg: document.getElementById('api-status-msg'),
-        btnCopySchema: document.getElementById('btn-copy-schema'),
-        jsonSchemaCode: document.getElementById('json-schema-code'),
+        // Live API / Simulated Toggle
+        btnModeLive: document.getElementById('btn-mode-live'),
+        btnModeSim: document.getElementById('btn-mode-sim'),
         toast: document.getElementById('toast-notification')
       };
 
@@ -723,34 +620,33 @@
 
         try {
           if (!audioCtx) {
-            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-            if (!AudioContextClass) return;
-            audioCtx = new AudioContextClass();
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            audioCtx = new AudioCtx();
           }
           if (audioCtx.state === 'suspended') {
             audioCtx.resume();
           }
 
           const cfg = THREAT_TYPES[vectorId] || THREAT_TYPES.ddos;
-          const now = audioCtx.currentTime;
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
+          const now = audioCtx.currentTime;
 
           osc.type = 'sine';
           osc.frequency.setValueAtTime(cfg.freq, now);
-          osc.frequency.exponentialRampToValueAtTime(cfg.freq * 1.35, now + 0.06);
+          osc.frequency.exponentialRampToValueAtTime(cfg.freq * 0.65, now + 0.09);
 
-          gain.gain.setValueAtTime(0.0001, now);
-          gain.gain.exponentialRampToValueAtTime(0.035, now + 0.015);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.035, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
 
           osc.connect(gain);
           gain.connect(audioCtx.destination);
-
           osc.start(now);
-          osc.stop(now + 0.1);
+          osc.stop(now + 0.12);
         } catch (err) {
-          // Silently ignore audio policy errors
+          // Ignore audio context autoplay errors
         }
       }
 
@@ -1448,32 +1344,36 @@
         }, delay);
       }
 
-      async function pollCustomApi() {
-        if (state.isPaused || state.feedMode !== 'custom') return;
+      async function pollLiveApi() {
+        if (state.isPaused || state.feedMode !== 'live') return;
         try {
           const response = await fetch(state.apiUrl, {
             headers: { 'Accept': 'application/json' },
             cache: 'no-store'
           });
-          if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const payload = await response.json();
 
           const events = Array.isArray(payload) ? payload : (Array.isArray(payload.events) ? payload.events : null);
-          if (!events) throw new Error('JSON must contain an "events" array');
+          if (!events) throw new Error('Invalid JSON schema');
+
+          // Restore normal live API indicator
+          dom.feedModeIndicator.textContent = `API: ${state.apiUrl}`;
+          dom.feedModeIndicator.className = 'text-sky-400/90';
 
           // Stagger incoming events slightly across the poll interval for smooth visualization
           events.forEach((rawEvt, idx) => {
             const stagger = Math.min(idx * 180, state.apiIntervalMs * 0.85);
             setTimeout(() => {
-              if (!state.isPaused && state.feedMode === 'custom') {
+              if (!state.isPaused && state.feedMode === 'live') {
                 ingestThreatEvent(normalizeExternalEvent(rawEvt));
               }
             }, stagger);
           });
-
-          setApiModalStatus(`Connected: received ${events.length} event(s) from ${state.apiUrl}`, 'success');
         } catch (err) {
-          setApiModalStatus(`Endpoint error (${state.apiUrl}): ${err.message}`, 'error');
+          // Subtle non-blocking offline status indicator
+          dom.feedModeIndicator.textContent = 'API Offline';
+          dom.feedModeIndicator.className = 'text-amber-400';
         }
       }
 
@@ -1505,37 +1405,36 @@
         };
       }
 
+      function updateModeToggleUI() {
+        const isLive = state.feedMode === 'live';
+        dom.btnModeLive.className = isLive
+          ? 'px-2.5 py-1 rounded-md bg-sky-500/20 text-sky-300 font-semibold border border-sky-400/40 transition cursor-pointer'
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 border border-transparent transition cursor-pointer';
+        dom.btnModeSim.className = !isLive
+          ? 'px-2.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-semibold border border-amber-400/40 transition cursor-pointer'
+          : 'px-2.5 py-1 rounded-md text-slate-400 hover:text-slate-200 border border-transparent transition cursor-pointer';
+      }
+
       function startFeedEngine() {
         clearTimeout(state.simTimerId);
         clearInterval(state.apiTimerId);
+        updateModeToggleUI();
 
         if (state.feedMode === 'simulated') {
           dom.feedModeIndicator.textContent = 'SIMULATED TELEMETRY';
+          dom.feedModeIndicator.className = 'text-amber-400/90';
           scheduleNextSimulatedEvent();
         } else {
           dom.feedModeIndicator.textContent = `API: ${state.apiUrl}`;
-          pollCustomApi();
-          state.apiTimerId = setInterval(pollCustomApi, state.apiIntervalMs);
+          dom.feedModeIndicator.className = 'text-sky-400/90';
+          pollLiveApi();
+          state.apiTimerId = setInterval(pollLiveApi, state.apiIntervalMs);
         }
       }
 
       /* ===================================================================
          11. EVENT LISTENERS & UI INTERACTIONS
          =================================================================== */
-
-      function setApiModalStatus(msg, variant) {
-        dom.apiStatusMsg.textContent = msg;
-        dom.apiStatusMsg.classList.remove(
-          'hidden',
-          'bg-emerald-500/10', 'text-emerald-300', 'border-emerald-500/30',
-          'bg-rose-500/10', 'text-rose-300', 'border-rose-500/30'
-        );
-        if (variant === 'success') {
-          dom.apiStatusMsg.classList.add('bg-emerald-500/10', 'text-emerald-300', 'border-emerald-500/30');
-        } else {
-          dom.apiStatusMsg.classList.add('bg-rose-500/10', 'text-rose-300', 'border-rose-500/30');
-        }
-      }
 
       function updateIntensityUI(val) {
         state.intensity = Number(val);
@@ -1627,70 +1526,19 @@
           updateProjectionAndSize();
         });
 
-        // Data Source Modal Open / Close
-        const openModal = () => {
-          dom.modal.classList.remove('hidden');
-          dom.modal.classList.add('flex');
-        };
-        const closeModal = () => {
-          dom.modal.classList.add('hidden');
-          dom.modal.classList.remove('flex');
-        };
-
-        dom.btnDatasource.addEventListener('click', openModal);
-        dom.btnCloseModal.addEventListener('click', closeModal);
-        dom.btnCancelModal.addEventListener('click', closeModal);
-        dom.modal.addEventListener('click', e => {
-          if (e.target === dom.modal) closeModal();
-        });
-
-        // Radio switch for Simulated vs Custom JSON Endpoint
-        document.querySelectorAll('input[name="feedMode"]').forEach(radio => {
-          radio.addEventListener('change', e => {
-            const isCustom = e.target.value === 'custom';
-            dom.customEndpointFields.classList.toggle('opacity-50', !isCustom);
-            dom.customEndpointFields.classList.toggle('pointer-events-none', !isCustom);
-          });
-        });
-
-        // Apply Data Source Configuration
-        dom.btnApplyDatasource.addEventListener('click', () => {
-          const selected = document.querySelector('input[name="feedMode"]:checked').value;
-          state.feedMode = selected;
-
-          if (selected === 'custom') {
-            const url = dom.apiUrlInput.value.trim() || '/api/threats';
-            const interval = Math.max(1000, Math.min(60000, Number(dom.apiIntervalInput.value) || 3000));
-            state.apiUrl = url;
-            state.apiIntervalMs = interval;
-            dom.apiUrlInput.value = url;
-            dom.apiIntervalInput.value = interval;
-            showToast(`Switched to live endpoint: ${url}`);
-          } else {
-            dom.apiStatusMsg.classList.add('hidden');
-            showToast('Switched to simulated telemetry');
-          }
-
+        // Live API / Simulated Mode Toggle
+        dom.btnModeLive.addEventListener('click', () => {
+          if (state.feedMode === 'live') return;
+          state.feedMode = 'live';
           startFeedEngine();
-          closeModal();
+          showToast('Switched to Live API (/api/threats)');
         });
 
-        // Copy JSON Schema (iframe-safe execCommand fallback)
-        dom.btnCopySchema.addEventListener('click', () => {
-          const text = dom.jsonSchemaCode.textContent;
-          const textarea = document.createElement('textarea');
-          textarea.value = text;
-          textarea.style.position = 'fixed';
-          textarea.style.opacity = '0';
-          document.body.appendChild(textarea);
-          textarea.select();
-          try {
-            document.execCommand('copy');
-            showToast('JSON schema copied to clipboard');
-          } catch (err) {
-            showToast('Unable to copy automatically');
-          }
-          document.body.removeChild(textarea);
+        dom.btnModeSim.addEventListener('click', () => {
+          if (state.feedMode === 'simulated') return;
+          state.feedMode = 'simulated';
+          startFeedEngine();
+          showToast('Switched to Simulated telemetry');
         });
 
         // Responsive Window Resize Handler (debounced)
@@ -1718,15 +1566,7 @@
         refreshAnalyticsPanels();
         setInterval(refreshAnalyticsPanels, 500);
 
-        // Seed a quick initial burst of 5 arcs so the map looks immediately alive
-        for (let i = 0; i < 5; i++) {
-          setTimeout(() => {
-            const evt = generateSimulatedEvent();
-            if (evt) ingestThreatEvent(evt);
-          }, i * 180);
-        }
-
-        // Start continuous telemetry feed
+        // Start continuous telemetry feed (defaults to Live API)
         startFeedEngine();
       }
 
