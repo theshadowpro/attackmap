@@ -1,0 +1,1737 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AEGIS // LIVE THREAT MAP</title>
+  <meta name="description" content="Real-time Cyber Security Operations Center (SOC) Global Threat Map built for Cloudflare Pages." />
+
+  <!-- Fonts: Inter (UI) & JetBrains Mono (Telemetry) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS (CDN - No Build Step Required) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            soc: {
+              bg: '#050811',
+              panel: 'rgba(10, 16, 30, 0.78)',
+              border: 'rgba(148, 163, 184, 0.16)',
+            },
+            threat: {
+              ddos: '#ff2a5f',
+              malware: '#a855f7',
+              bruteforce: '#f59e0b',
+              exploit: '#06b6d4',
+              phishing: '#10b981',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- D3.js v7 & TopoJSON Client v3 -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <!-- Minimal Custom SOC Styling (Scrollbars, Glassmorphism, Animations) -->
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    body {
+      background-color: #050811;
+      color: #e2e8f0;
+      overflow-x: hidden;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    /* Subtle tactical radar grid background */
+    .soc-grid-bg {
+      background-image:
+        radial-gradient(circle at 50% 45%, rgba(14, 165, 233, 0.07) 0%, rgba(5, 8, 17, 0) 65%),
+        linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 48px 48px, 48px 48px;
+    }
+
+    /* Glassmorphic SOC Panel */
+    .glass-panel {
+      background: rgba(9, 14, 27, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+
+    /* SVG Country Styling */
+    .country-path {
+      fill: #0c1528;
+      stroke: #1e2d4a;
+      stroke-width: 0.65px;
+      transition: fill 0.18s ease, stroke 0.18s ease;
+      cursor: crosshair;
+    }
+
+    .country-path:hover {
+      fill: #162647;
+      stroke: #38bdf8;
+      stroke-width: 1px;
+    }
+
+    .graticule-path {
+      fill: none;
+      stroke: rgba(148, 163, 184, 0.06);
+      stroke-width: 0.6px;
+      pointer-events: none;
+    }
+
+    /* Tabular numbers for telemetry counters */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Custom sleek dark scrollbar */
+    .soc-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .soc-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .soc-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 9999px;
+    }
+    .soc-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Wallboard mode transitions */
+    .hud-panel {
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+    body.wallboard-mode .hud-hideable {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(12px);
+    }
+
+    /* Custom range slider */
+    input[type="range"].soc-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(30, 41, 59, 0.9);
+      height: 4px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].soc-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #050811;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+      cursor: pointer;
+    }
+    input[type="range"].soc-slider::-moz-range-thumb {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #050811;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+      cursor: pointer;
+    }
+
+    /* Row fade-in animation */
+    @keyframes rowSlideIn {
+      from { opacity: 0; transform: translateY(-6px); background-color: rgba(56, 189, 248, 0.08); }
+      to { opacity: 1; transform: translateY(0); background-color: transparent; }
+    }
+    .log-row-enter {
+      animation: rowSlideIn 0.35s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="soc-grid-bg min-h-screen w-screen overflow-hidden select-none antialiased">
+
+  <!-- ===================================================================== -->
+  <!-- FULL-BLEED MAP VIEWPORT (SVG BASE MAP + HIGH-FPS CANVAS OVERLAY)       -->
+  <!-- ===================================================================== -->
+  <div id="map-viewport" class="fixed inset-0 w-full h-full z-0">
+    <!-- D3 Vector World Map -->
+    <svg id="world-svg" class="w-full h-full block"></svg>
+    <!-- High-FPS Attack Arcs, Projectiles & Ripples Overlay -->
+    <canvas id="attack-canvas" class="fixed inset-0 w-full h-full pointer-events-none block"></canvas>
+
+    <!-- Offline / Geometry Fallback Banner -->
+    <div id="map-fallback-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-xl px-4 py-2.5 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-center gap-2.5 shadow-lg">
+      <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+      <span id="map-fallback-text">World geometry CDN unreachable. Running in tactical graticule fallback mode.</span>
+    </div>
+
+    <!-- Interactive Country Hover Tooltip -->
+    <div id="country-tooltip" class="fixed z-40 pointer-events-none opacity-0 transition-opacity duration-150 glass-panel rounded-lg px-3 py-2 text-xs border border-sky-400/30 shadow-xl min-w-[170px]">
+      <div class="flex items-center justify-between gap-3 border-b border-slate-700/60 pb-1 mb-1.5">
+        <span id="tt-country-name" class="font-semibold text-slate-100 tracking-wide">United States</span>
+        <span id="tt-country-code" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">US</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 font-mono text-[11px]">
+        <div>
+          <div class="text-[9px] uppercase text-slate-400">Originated</div>
+          <div id="tt-origin-count" class="text-rose-400 font-semibold tabular-nums">0</div>
+        </div>
+        <div>
+          <div class="text-[9px] uppercase text-slate-400">Targeted</div>
+          <div id="tt-target-count" class="text-cyan-400 font-semibold tabular-nums">0</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOP HEADER BAR (BRAND, LIVE METRICS & CONTROLS)                        -->
+  <!-- ===================================================================== -->
+  <header class="fixed top-0 left-0 right-0 z-30 px-3 sm:px-4 pt-3 pointer-events-none">
+    <div class="glass-panel rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 pointer-events-auto">
+      <!-- Left: Brand Identity & Live Status -->
+      <div class="flex items-center gap-3">
+        <div class="relative flex items-center justify-center w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-400/30">
+          <!-- Shield / Radar Icon -->
+          <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z" />
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-mono font-bold text-xs sm:text-sm tracking-wider text-slate-100">
+              AEGIS <span class="text-sky-400">//</span> LIVE THREAT MAP
+            </h1>
+            <span id="status-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <span id="status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+              <span id="status-label">LIVE</span>
+            </span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] font-mono text-slate-400 mt-0.5">
+            <span id="utc-clock" class="tabular-nums text-slate-300">00:00:00 UTC</span>
+            <span class="text-slate-600">|</span>
+            <span id="feed-mode-indicator" class="text-sky-400/90">SIMULATED TELEMETRY</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Key SOC Telemetry Counters -->
+      <div class="flex items-center gap-4 sm:gap-6 px-2">
+        <div class="flex flex-col">
+          <span class="text-[9px] font-mono uppercase tracking-widest text-slate-400">Intercepted / Detected</span>
+          <span id="total-attacks-counter" class="font-mono text-base sm:text-lg font-bold text-slate-100 tabular-nums leading-tight">0</span>
+        </div>
+        <div class="h-7 w-px bg-slate-700/60"></div>
+        <div class="flex flex-col">
+          <span class="text-[9px] font-mono uppercase tracking-widest text-slate-400">Attacks / Sec</span>
+          <div class="flex items-baseline gap-1.5">
+            <span id="aps-counter" class="font-mono text-base sm:text-lg font-bold text-rose-400 tabular-nums leading-tight">0.0</span>
+            <span class="text-[10px] font-mono text-slate-500">evt/s</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Operational Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Pause / Resume -->
+        <button id="btn-pause" type="button" title="Pause or resume threat stream" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-700/70 transition cursor-pointer">
+          <svg id="icon-pause" class="w-3.5 h-3.5 text-amber-400" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+          <svg id="icon-play" class="w-3.5 h-3.5 text-emerald-400 hidden" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5v14l11-7z"></path>
+          </svg>
+          <span id="label-pause" class="hidden sm:inline">Pause</span>
+        </button>
+
+        <!-- Intensity Slider -->
+        <div class="hidden md:flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/70 border border-slate-700/60">
+          <span class="text-[10px] font-mono uppercase text-slate-400">Rate</span>
+          <input id="intensity-slider" type="range" min="1" max="3" step="1" value="2" class="soc-slider w-16" aria-label="Threat stream intensity" />
+          <span id="intensity-label" class="text-[10px] font-mono font-semibold text-sky-300 w-12 text-right">NORMAL</span>
+        </div>
+
+        <!-- Audio Alerts Toggle -->
+        <button id="btn-audio" type="button" title="Toggle subtle Web Audio synth alerts" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-400 border border-slate-700/70 transition cursor-pointer">
+          <svg id="icon-audio-off" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+          <svg id="icon-audio-on" class="w-3.5 h-3.5 text-sky-400 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+          </svg>
+          <span class="hidden lg:inline">Audio</span>
+        </button>
+
+        <!-- Wallboard Mode Toggle -->
+        <button id="btn-wallboard" type="button" title="Toggle Wallboard / Fullscreen NOC Mode" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-700/70 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4" />
+          </svg>
+          <span id="label-wallboard" class="hidden lg:inline">Wallboard</span>
+        </button>
+
+        <!-- Data Source Settings Modal Trigger -->
+        <button id="btn-datasource" type="button" title="Configure Live API / Data Source" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/35 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <ellipse cx="12" cy="5" rx="9" ry="3" />
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+          </svg>
+          <span class="hidden sm:inline">Data Source</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Interactive Threat Vector Filter Bar -->
+    <div id="vector-filter-bar" class="hud-panel hud-hideable mt-2.5 flex flex-wrap items-center justify-center sm:justify-start gap-2 pointer-events-auto">
+      <!-- Filter pills dynamically hydrated by JS -->
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT FLOATING TELEMETRY PANEL (LEADERBOARDS & THREAT DISTRIBUTION)    -->
+  <!-- ===================================================================== -->
+  <aside id="right-telemetry-panel" class="hud-panel hud-hideable fixed top-32 right-3 sm:right-4 z-20 w-72 hidden lg:flex flex-col gap-3 max-h-[calc(100vh-23rem)] overflow-y-auto soc-scroll">
+    <!-- Threat Distribution Card -->
+    <section class="glass-panel rounded-xl p-3.5">
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">Threat Distribution</h2>
+        <span class="font-mono text-[10px] text-slate-500">LIVE MIX</span>
+      </div>
+      <!-- Stacked Horizontal Bar -->
+      <div id="dist-stacked-bar" class="w-full h-2.5 rounded-full bg-slate-800/90 overflow-hidden flex mb-3 border border-slate-700/50">
+        <!-- Segments injected by JS -->
+      </div>
+      <!-- Breakdown Legend -->
+      <div id="dist-legend" class="space-y-1.5 text-[11px] font-mono">
+        <!-- Rows injected by JS -->
+      </div>
+    </section>
+
+    <!-- Top Origins & Top Targets Card -->
+    <section class="glass-panel rounded-xl p-3.5">
+      <!-- Tabs -->
+      <div class="flex items-center justify-between border-b border-slate-700/60 pb-2 mb-2.5">
+        <h2 class="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">Geo Telemetry</h2>
+        <div class="inline-flex rounded-lg bg-slate-900/90 p-0.5 border border-slate-700/60 text-[10px] font-mono">
+          <button id="tab-origins" type="button" class="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 font-semibold transition cursor-pointer">ORIGINS</button>
+          <button id="tab-targets" type="button" class="px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 transition cursor-pointer">TARGETS</button>
+        </div>
+      </div>
+
+      <!-- Leaderboard Bars Container -->
+      <div id="leaderboard-list" class="space-y-2.5">
+        <div class="text-xs font-mono text-slate-500 text-center py-4">Awaiting telemetry...</div>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM FLOATING PANEL (LIVE EVENT STREAM LOG)                          -->
+  <!-- ===================================================================== -->
+  <section id="bottom-stream-panel" class="hud-panel hud-hideable fixed bottom-3 left-3 right-3 sm:left-4 sm:right-4 z-20">
+    <div class="glass-panel rounded-xl overflow-hidden flex flex-col">
+      <!-- Panel Header -->
+      <div class="flex items-center justify-between px-3.5 py-2 border-b border-slate-700/60 bg-slate-900/40">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+          <h2 class="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-200">Live Event Stream</h2>
+          <span id="stream-count-badge" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">0 events</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <!-- Mobile Intensity Quick Toggle -->
+          <button id="btn-mobile-rate" type="button" class="md:hidden font-mono text-[10px] px-2 py-1 rounded bg-slate-800 text-sky-300 border border-slate-700 cursor-pointer">
+            RATE: NORMAL
+          </button>
+          <button id="btn-clear-log" type="button" class="font-mono text-[10px] px-2 py-1 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition cursor-pointer">
+            CLEAR
+          </button>
+          <button id="btn-toggle-stream" type="button" class="font-mono text-[10px] px-2 py-1 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition cursor-pointer">
+            COLLAPSE
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Event Table -->
+      <div id="stream-body" class="max-h-44 sm:max-h-48 overflow-y-auto soc-scroll transition-all duration-200">
+        <table class="w-full text-left border-collapse">
+          <thead class="sticky top-0 bg-[#090f1e]/95 backdrop-blur text-[10px] font-mono uppercase text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-1.5 px-3 font-medium">Timestamp (UTC)</th>
+              <th class="py-1.5 px-3 font-medium">Vector</th>
+              <th class="py-1.5 px-3 font-medium hidden sm:table-cell">Source IPv4</th>
+              <th class="py-1.5 px-3 font-medium">Origin &rarr; Target</th>
+              <th class="py-1.5 px-3 font-medium hidden md:table-cell">Port / Proto</th>
+              <th class="py-1.5 px-3 font-medium text-right">Severity</th>
+            </tr>
+          </thead>
+          <tbody id="event-log-tbody" class="font-mono text-[11px] divide-y divide-slate-800/60">
+            <!-- Live rows injected dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- DATA SOURCE / CLOUDFLARE PAGES API MODAL                               -->
+  <!-- ===================================================================== -->
+  <div id="datasource-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="glass-panel rounded-2xl w-full max-w-2xl border border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-700/70 bg-slate-900/60">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+          <h3 class="font-mono font-bold text-sm text-slate-100 tracking-wide">DATA SOURCE // CLOUDFLARE PAGES INTEGRATION</h3>
+        </div>
+        <button id="btn-close-modal" type="button" class="text-slate-400 hover:text-slate-100 p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer" aria-label="Close modal">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 overflow-y-auto soc-scroll space-y-5 text-sm">
+        <!-- Mode Selector -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="relative flex items-start gap-3 p-3.5 rounded-xl border border-slate-700/80 bg-slate-900/50 cursor-pointer hover:border-sky-400/50 transition">
+            <input type="radio" name="feedMode" value="simulated" checked class="mt-1 accent-sky-400" />
+            <div>
+              <div class="font-semibold text-slate-100 text-xs sm:text-sm">Simulated Live Telemetry</div>
+              <p class="text-xs text-slate-400 mt-0.5">Works immediately out-of-the-box with realistic global data center coordinates and threat distributions.</p>
+            </div>
+          </label>
+
+          <label class="relative flex items-start gap-3 p-3.5 rounded-xl border border-slate-700/80 bg-slate-900/50 cursor-pointer hover:border-sky-400/50 transition">
+            <input type="radio" name="feedMode" value="custom" class="mt-1 accent-sky-400" />
+            <div>
+              <div class="font-semibold text-slate-100 text-xs sm:text-sm">Custom JSON Endpoint</div>
+              <p class="text-xs text-slate-400 mt-0.5">Poll a Cloudflare Pages Function (e.g., <code class="text-sky-300 font-mono">/api/threats</code>) connected to Cloudflare Radar or AbuseIPDB.</p>
+            </div>
+          </label>
+        </div>
+
+        <!-- Custom Endpoint Settings -->
+        <div id="custom-endpoint-fields" class="space-y-3 p-4 rounded-xl bg-slate-950/60 border border-slate-800 opacity-50 pointer-events-none transition">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label for="api-url-input" class="block font-mono text-[11px] uppercase text-slate-400 mb-1">JSON Endpoint URL</label>
+              <input id="api-url-input" type="text" value="/api/threats" placeholder="/api/threats" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs focus:outline-none focus:border-sky-400" />
+            </div>
+            <div>
+              <label for="api-interval-input" class="block font-mono text-[11px] uppercase text-slate-400 mb-1">Poll Interval (ms)</label>
+              <input id="api-interval-input" type="number" min="1000" max="60000" step="500" value="3000" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-mono text-xs focus:outline-none focus:border-sky-400" />
+            </div>
+          </div>
+          <div id="api-status-msg" class="hidden text-xs font-mono px-3 py-2 rounded-lg border"></div>
+        </div>
+
+        <!-- Expected JSON Schema Reference -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="font-mono text-[11px] uppercase tracking-wider text-slate-300">Expected JSON Response Schema</span>
+            <button id="btn-copy-schema" type="button" class="font-mono text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition cursor-pointer">
+              Copy Schema
+            </button>
+          </div>
+          <pre id="json-schema-code" class="p-3.5 rounded-xl bg-[#04070f] border border-slate-800 font-mono text-[11px] text-slate-300 overflow-x-auto soc-scroll leading-relaxed">{
+  "events": [
+    {
+      "id": "evt_98421",
+      "type": "ddos", // "ddos" | "malware" | "bruteforce" | "exploit" | "phishing"
+      "sourceIp": "185.220.101.42",
+      "origin": { "city": "Frankfurt", "country": "Germany", "code": "DE", "lat": 50.11, "lon": 8.68 },
+      "target": { "city": "Ashburn", "country": "United States", "code": "US", "lat": 39.04, "lon": -77.49 },
+      "port": "UDP/53",
+      "severity": "CRIT", // "CRIT" | "HIGH" | "MED" | "LOW"
+      "timestamp": "2026-11-28T01:27:00Z"
+    }
+  ]
+}</pre>
+          <p class="text-[11px] text-slate-400 mt-2">
+            Deploy tip: Place a Cloudflare Pages Function at <code class="font-mono text-sky-300">functions/api/threats.js</code> in your repository to proxy live threat feeds without exposing API keys to the browser.
+          </p>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="flex items-center justify-end gap-2.5 px-5 py-3 border-t border-slate-700/70 bg-slate-900/60">
+        <button id="btn-cancel-modal" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition cursor-pointer">
+          Cancel
+        </button>
+        <button id="btn-apply-datasource" type="button" class="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 transition shadow-lg shadow-sky-500/20 cursor-pointer">
+          Apply Configuration
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification (Replaces alert()) -->
+  <div id="toast-notification" class="fixed top-20 right-4 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 glass-panel rounded-lg px-3.5 py-2 text-xs font-mono text-sky-200 border border-sky-400/40 shadow-xl">
+    Notification
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC (D3 MAP, 60FPS CANVAS ENGINE, TELEMETRY & AUDIO)     -->
+  <!-- ===================================================================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      /* ===================================================================
+         1. CONFIGURATION, THREAT VECTORS & GLOBAL HUB COORDINATES
+         =================================================================== */
+
+      const THREAT_TYPES = {
+        ddos: {
+          id: 'ddos',
+          label: 'DDoS',
+          color: '#ff2a5f',
+          rgb: '255, 42, 95',
+          ports: ['UDP/53', 'TCP/443', 'UDP/123', 'TCP/80', 'UDP/1900'],
+          freq: 220,
+          weight: 0.28
+        },
+        malware: {
+          id: 'malware',
+          label: 'Malware',
+          color: '#a855f7',
+          rgb: '168, 85, 247',
+          ports: ['TCP/445', 'TCP/443', 'TCP/8080', 'TCP/3389'],
+          freq: 310,
+          weight: 0.20
+        },
+        bruteforce: {
+          id: 'bruteforce',
+          label: 'Brute Force',
+          color: '#f59e0b',
+          rgb: '245, 158, 11',
+          ports: ['TCP/22', 'TCP/3389', 'TCP/23', 'TCP/5900', 'TCP/21'],
+          freq: 420,
+          weight: 0.22
+        },
+        exploit: {
+          id: 'exploit',
+          label: 'Web Exploit',
+          color: '#06b6d4',
+          rgb: '6, 182, 212',
+          ports: ['TCP/443', 'TCP/80', 'TCP/8443', 'TCP/8080'],
+          freq: 540,
+          weight: 0.17
+        },
+        phishing: {
+          id: 'phishing',
+          label: 'Phishing',
+          color: '#10b981',
+          rgb: '16, 185, 129',
+          ports: ['TCP/25', 'TCP/587', 'TCP/443', 'TCP/993'],
+          freq: 660,
+          weight: 0.13
+        }
+      };
+
+      const THREAT_KEYS = Object.keys(THREAT_TYPES);
+
+      // Major Global Data Centers, Internet Exchanges & Metropolitan Hubs
+      const GLOBAL_HUBS = [
+        { city: 'New York',     country: 'United States',  topoName: 'United States of America', code: 'US', lat: 40.7128,  lon: -74.0060,  ipPrefix: '198.51' },
+        { city: 'Ashburn',      country: 'United States',  topoName: 'United States of America', code: 'US', lat: 39.0438,  lon: -77.4874,  ipPrefix: '54.239' },
+        { city: 'San Jose',     country: 'United States',  topoName: 'United States of America', code: 'US', lat: 37.3382,  lon: -121.8863, ipPrefix: '104.21' },
+        { city: 'Dallas',       country: 'United States',  topoName: 'United States of America', code: 'US', lat: 32.7767,  lon: -96.7970,  ipPrefix: '172.64' },
+        { city: 'Toronto',      country: 'Canada',         topoName: 'Canada',                   code: 'CA', lat: 43.6532,  lon: -79.3832,  ipPrefix: '142.250' },
+        { city: 'London',       country: 'United Kingdom', topoName: 'United Kingdom',           code: 'GB', lat: 51.5074,  lon: -0.1278,   ipPrefix: '185.199' },
+        { city: 'Frankfurt',    country: 'Germany',        topoName: 'Germany',                  code: 'DE', lat: 50.1109,  lon: 8.6821,    ipPrefix: '138.201' },
+        { city: 'Amsterdam',    country: 'Netherlands',    topoName: 'Netherlands',              code: 'NL', lat: 52.3676,  lon: 4.9041,    ipPrefix: '185.220' },
+        { city: 'Paris',        country: 'France',         topoName: 'France',                   code: 'FR', lat: 48.8566,  lon: 2.3522,    ipPrefix: '51.158' },
+        { city: 'Warsaw',       country: 'Poland',         topoName: 'Poland',                   code: 'PL', lat: 52.2297,  lon: 21.0122,   ipPrefix: '91.196' },
+        { city: 'Moscow',       country: 'Russia',         topoName: 'Russia',                   code: 'RU', lat: 55.7558,  lon: 37.6173,   ipPrefix: '95.163' },
+        { city: 'Dubai',        country: 'UAE',            topoName: 'United Arab Emirates',     code: 'AE', lat: 25.2048,  lon: 55.2708,   ipPrefix: '94.200' },
+        { city: 'Mumbai',       country: 'India',          topoName: 'India',                    code: 'IN', lat: 19.0760,  lon: 72.8777,   ipPrefix: '103.21' },
+        { city: 'Singapore',    country: 'Singapore',      topoName: 'Malaysia',                 code: 'SG', lat: 1.3521,   lon: 103.8198,  ipPrefix: '128.199' },
+        { city: 'Beijing',      country: 'China',          topoName: 'China',                    code: 'CN', lat: 39.9042,  lon: 116.4074,  ipPrefix: '114.114' },
+        { city: 'Taipei',       country: 'Taiwan',         topoName: 'Taiwan',                   code: 'TW', lat: 25.0330,  lon: 121.5654,  ipPrefix: '168.95' },
+        { city: 'Seoul',        country: 'South Korea',    topoName: 'South Korea',              code: 'KR', lat: 37.5665,  lon: 126.9780,  ipPrefix: '121.135' },
+        { city: 'Tokyo',        country: 'Japan',          topoName: 'Japan',                    code: 'JP', lat: 35.6762,  lon: 139.6503,  ipPrefix: '203.178' },
+        { city: 'Sydney',       country: 'Australia',      topoName: 'Australia',                code: 'AU', lat: -33.8688, lon: 151.2093,  ipPrefix: '101.167' },
+        { city: 'São Paulo',    country: 'Brazil',         topoName: 'Brazil',                   code: 'BR', lat: -23.5505, lon: -46.6333,  ipPrefix: '177.71' },
+        { city: 'Johannesburg', country: 'South Africa',   topoName: 'South Africa',             code: 'ZA', lat: -26.2041, lon: 28.0473,   ipPrefix: '196.25' },
+        { city: 'Mexico City',  country: 'Mexico',         topoName: 'Mexico',                   code: 'MX', lat: 19.4326,  lon: -99.1332,  ipPrefix: '187.188' }
+      ];
+
+      // Intensity presets (spawn interval in ms & burst size)
+      const INTENSITY_PRESETS = {
+        1: { label: 'LOW',    minDelay: 650, maxDelay: 1250 },
+        2: { label: 'NORMAL', minDelay: 220, maxDelay: 520 },
+        3: { label: 'SURGE',  minDelay: 70,  maxDelay: 190 }
+      };
+
+      const MAX_ACTIVE_ARCS = 110;
+      const MAX_ACTIVE_RIPPLES = 75;
+      const MAX_LOG_ROWS = 40;
+
+      /* ===================================================================
+         2. APPLICATION STATE
+         =================================================================== */
+
+      const state = {
+        isPaused: false,
+        intensity: 2,
+        audioEnabled: false,
+        wallboardMode: false,
+        streamCollapsed: false,
+        leaderboardTab: 'origins', // 'origins' | 'targets'
+        feedMode: 'simulated',     // 'simulated' | 'custom'
+        apiUrl: '/api/threats',
+        apiIntervalMs: 3000,
+        apiTimerId: null,
+        simTimerId: null,
+
+        activeVectors: {
+          ddos: true,
+          malware: true,
+          bruteforce: true,
+          exploit: true,
+          phishing: true
+        },
+
+        // Counters & Metrics
+        totalAttacks: 0,
+        vectorCounts: { ddos: 0, malware: 0, bruteforce: 0, exploit: 0, phishing: 0 },
+        originStats: new Map(), // country -> { country, code, count }
+        targetStats: new Map(),
+        topoOriginMap: new Map(), // topoName -> count (for SVG hover tooltip)
+        topoTargetMap: new Map(),
+        recentTimestamps: [], // sliding window for Attacks/Sec
+
+        // Visual Entities
+        arcs: [],
+        ripples: [],
+        hubPulses: [],
+        worldFeatures: null,
+        projection: null,
+        pathGenerator: null,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        dpr: Math.min(window.devicePixelRatio || 1, 2)
+      };
+
+      /* ===================================================================
+         3. DOM REFERENCES
+         =================================================================== */
+
+      const dom = {
+        svg: d3.select('#world-svg'),
+        canvas: document.getElementById('attack-canvas'),
+        ctx: document.getElementById('attack-canvas').getContext('2d'),
+        tooltip: document.getElementById('country-tooltip'),
+        ttName: document.getElementById('tt-country-name'),
+        ttCode: document.getElementById('tt-country-code'),
+        ttOrigin: document.getElementById('tt-origin-count'),
+        ttTarget: document.getElementById('tt-target-count'),
+        fallbackBanner: document.getElementById('map-fallback-banner'),
+        fallbackText: document.getElementById('map-fallback-text'),
+
+        utcClock: document.getElementById('utc-clock'),
+        feedModeIndicator: document.getElementById('feed-mode-indicator'),
+        statusBadge: document.getElementById('status-badge'),
+        statusDot: document.getElementById('status-dot'),
+        statusLabel: document.getElementById('status-label'),
+        totalCounter: document.getElementById('total-attacks-counter'),
+        apsCounter: document.getElementById('aps-counter'),
+
+        btnPause: document.getElementById('btn-pause'),
+        iconPause: document.getElementById('icon-pause'),
+        iconPlay: document.getElementById('icon-play'),
+        labelPause: document.getElementById('label-pause'),
+        intensitySlider: document.getElementById('intensity-slider'),
+        intensityLabel: document.getElementById('intensity-label'),
+        btnMobileRate: document.getElementById('btn-mobile-rate'),
+        btnAudio: document.getElementById('btn-audio'),
+        iconAudioOff: document.getElementById('icon-audio-off'),
+        iconAudioOn: document.getElementById('icon-audio-on'),
+        btnWallboard: document.getElementById('btn-wallboard'),
+        labelWallboard: document.getElementById('label-wallboard'),
+
+        filterBar: document.getElementById('vector-filter-bar'),
+        distStackedBar: document.getElementById('dist-stacked-bar'),
+        distLegend: document.getElementById('dist-legend'),
+        tabOrigins: document.getElementById('tab-origins'),
+        tabTargets: document.getElementById('tab-targets'),
+        leaderboardList: document.getElementById('leaderboard-list'),
+
+        streamCountBadge: document.getElementById('stream-count-badge'),
+        streamBody: document.getElementById('stream-body'),
+        logTbody: document.getElementById('event-log-tbody'),
+        btnClearLog: document.getElementById('btn-clear-log'),
+        btnToggleStream: document.getElementById('btn-toggle-stream'),
+
+        // Modal
+        btnDatasource: document.getElementById('btn-datasource'),
+        modal: document.getElementById('datasource-modal'),
+        btnCloseModal: document.getElementById('btn-close-modal'),
+        btnCancelModal: document.getElementById('btn-cancel-modal'),
+        btnApplyDatasource: document.getElementById('btn-apply-datasource'),
+        customEndpointFields: document.getElementById('custom-endpoint-fields'),
+        apiUrlInput: document.getElementById('api-url-input'),
+        apiIntervalInput: document.getElementById('api-interval-input'),
+        apiStatusMsg: document.getElementById('api-status-msg'),
+        btnCopySchema: document.getElementById('btn-copy-schema'),
+        jsonSchemaCode: document.getElementById('json-schema-code'),
+        toast: document.getElementById('toast-notification')
+      };
+
+      /* ===================================================================
+         4. WEB AUDIO API SYNTHESIZER (SUBTLE SOC BLIPS, MUTED BY DEFAULT)
+         =================================================================== */
+
+      let audioCtx = null;
+      let lastSoundTime = 0;
+
+      function playThreatBlip(vectorId) {
+        if (!state.audioEnabled) return;
+        const nowMs = performance.now();
+        // Throttle audio blips so surge mode remains pleasant and clean
+        if (nowMs - lastSoundTime < 140) return;
+        lastSoundTime = nowMs;
+
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return;
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+
+          const cfg = THREAT_TYPES[vectorId] || THREAT_TYPES.ddos;
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(cfg.freq, now);
+          osc.frequency.exponentialRampToValueAtTime(cfg.freq * 1.35, now + 0.06);
+
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(0.035, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+
+          osc.start(now);
+          osc.stop(now + 0.1);
+        } catch (err) {
+          // Silently ignore audio policy errors
+        }
+      }
+
+      /* ===================================================================
+         5. UTILITY HELPERS
+         =================================================================== */
+
+      let toastTimer = null;
+      function showToast(message) {
+        dom.toast.textContent = message;
+        dom.toast.classList.remove('opacity-0', 'translate-y-2');
+        dom.toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          dom.toast.classList.add('opacity-0', 'translate-y-2');
+          dom.toast.classList.remove('opacity-100', 'translate-y-0');
+        }, 2800);
+      }
+
+      function formatUtcTime(date) {
+        return date.toISOString().substring(11, 19) + ' UTC';
+      }
+
+      function formatLogTimestamp(date) {
+        return date.toISOString().substring(11, 23);
+      }
+
+      function generateSourceIp(prefix) {
+        const oct3 = Math.floor(Math.random() * 254) + 1;
+        const oct4 = Math.floor(Math.random() * 254) + 1;
+        return `${prefix}.${oct3}.${oct4}`;
+      }
+
+      function pickWeightedThreat() {
+        const enabledKeys = THREAT_KEYS.filter(k => state.activeVectors[k]);
+        if (enabledKeys.length === 0) return null;
+
+        let totalWeight = 0;
+        for (const k of enabledKeys) totalWeight += THREAT_TYPES[k].weight;
+        let r = Math.random() * totalWeight;
+        for (const k of enabledKeys) {
+          r -= THREAT_TYPES[k].weight;
+          if (r <= 0) return k;
+        }
+        return enabledKeys[0];
+      }
+
+      function pickSeverity(vectorId) {
+        const r = Math.random();
+        if (vectorId === 'ddos' || vectorId === 'malware') {
+          if (r < 0.35) return 'CRIT';
+          if (r < 0.78) return 'HIGH';
+          return 'MED';
+        }
+        if (r < 0.14) return 'CRIT';
+        if (r < 0.50) return 'HIGH';
+        if (r < 0.85) return 'MED';
+        return 'LOW';
+      }
+
+      function getCountryCodeForTopoName(topoName) {
+        const match = GLOBAL_HUBS.find(h => h.topoName === topoName || h.country === topoName);
+        return match ? match.code : topoName.slice(0, 2).toUpperCase();
+      }
+
+      /* ===================================================================
+         6. WORLD MAP RENDERING (D3 + TOPOJSON + RESPONSIVE RESIZING)
+         =================================================================== */
+
+      const svgGraticuleLayer = dom.svg.append('g').attr('class', 'graticule-layer');
+      const svgCountriesLayer = dom.svg.append('g').attr('class', 'countries-layer');
+      const graticule = d3.geoGraticule10();
+
+      function updateProjectionAndSize() {
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        // Resize SVG
+        dom.svg.attr('width', state.width).attr('height', state.height);
+
+        // Resize Canvas with crisp Retina/DPI scaling
+        dom.canvas.width = Math.floor(state.width * state.dpr);
+        dom.canvas.height = Math.floor(state.height * state.dpr);
+        dom.canvas.style.width = `${state.width}px`;
+        dom.canvas.style.height = `${state.height}px`;
+        dom.ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+
+        // Fit Natural Earth projection nicely between top header and bottom log
+        const padTop = state.wallboardMode ? 76 : 112;
+        const padBottom = state.wallboardMode ? 24 : (state.streamCollapsed ? 64 : 210);
+        const padRight = (state.wallboardMode || state.width < 1024) ? 24 : 300;
+        const padLeft = 24;
+
+        state.projection = d3.geoNaturalEarth1();
+
+        if (state.worldFeatures) {
+          state.projection.fitExtent(
+            [[padLeft, padTop], [Math.max(padLeft + 200, state.width - padRight), Math.max(padTop + 150, state.height - padBottom)]],
+            state.worldFeatures
+          );
+        } else {
+          // Fallback projection sizing when offline
+          const availW = Math.max(320, state.width - padLeft - padRight);
+          const availH = Math.max(200, state.height - padTop - padBottom);
+          state.projection
+            .scale(Math.min(availW / 5.4, availH / 2.8))
+            .translate([padLeft + availW / 2, padTop + availH / 2]);
+        }
+
+        state.pathGenerator = d3.geoPath().projection(state.projection);
+        renderBaseMap();
+      }
+
+      function renderBaseMap() {
+        // Draw tactical graticule
+        svgGraticuleLayer.selectAll('path').remove();
+        svgGraticuleLayer
+          .append('path')
+          .datum(graticule)
+          .attr('class', 'graticule-path')
+          .attr('d', state.pathGenerator);
+
+        if (!state.worldFeatures) return;
+
+        // Bind and render countries
+        const paths = svgCountriesLayer
+          .selectAll('path.country-path')
+          .data(state.worldFeatures.features, d => d.id || d.properties.name);
+
+        paths
+          .enter()
+          .append('path')
+          .attr('class', 'country-path')
+          .on('mouseenter', handleCountryMouseEnter)
+          .on('mousemove', handleCountryMouseMove)
+          .on('mouseleave', handleCountryMouseLeave)
+          .merge(paths)
+          .attr('d', state.pathGenerator);
+
+        paths.exit().remove();
+      }
+
+      function handleCountryMouseEnter(event, d) {
+        const name = (d.properties && d.properties.name) ? d.properties.name : 'Unknown Territory';
+        const origins = state.topoOriginMap.get(name) || 0;
+        const targets = state.topoTargetMap.get(name) || 0;
+
+        dom.ttName.textContent = name;
+        dom.ttCode.textContent = getCountryCodeForTopoName(name);
+        dom.ttOrigin.textContent = origins.toLocaleString();
+        dom.ttTarget.textContent = targets.toLocaleString();
+
+        dom.tooltip.classList.remove('opacity-0');
+        dom.tooltip.classList.add('opacity-100');
+        positionTooltip(event);
+      }
+
+      function handleCountryMouseMove(event) {
+        positionTooltip(event);
+      }
+
+      function handleCountryMouseLeave() {
+        dom.tooltip.classList.add('opacity-0');
+        dom.tooltip.classList.remove('opacity-100');
+      }
+
+      function positionTooltip(event) {
+        const offset = 14;
+        const ttRect = dom.tooltip.getBoundingClientRect();
+        let x = event.clientX + offset;
+        let y = event.clientY + offset;
+        if (x + ttRect.width > window.innerWidth - 12) {
+          x = event.clientX - ttRect.width - offset;
+        }
+        if (y + ttRect.height > window.innerHeight - 12) {
+          y = event.clientY - ttRect.height - offset;
+        }
+        dom.tooltip.style.left = `${x}px`;
+        dom.tooltip.style.top = `${y}px`;
+      }
+
+      async function loadWorldAtlas() {
+        const atlasUrl = 'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json';
+        try {
+          if (typeof topojson === 'undefined' || typeof d3 === 'undefined') {
+            throw new Error('Mapping libraries unavailable');
+          }
+          const response = await fetch(atlasUrl);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const worldData = await response.json();
+          const countries = topojson.feature(worldData, worldData.objects.countries);
+
+          // Exclude Antarctica for a cleaner SOC aspect ratio
+          countries.features = countries.features.filter(
+            f => f.id !== '010' && (!f.properties || f.properties.name !== 'Antarctica')
+          );
+
+          state.worldFeatures = countries;
+          dom.fallbackBanner.classList.add('hidden');
+          updateProjectionAndSize();
+        } catch (err) {
+          console.warn('World atlas load failed, activating fallback graticule:', err);
+          dom.fallbackText.textContent = 'Offline / CDN unreachable: rendering tactical graticule & live hub vectors.';
+          dom.fallbackBanner.classList.remove('hidden');
+          updateProjectionAndSize();
+        }
+      }
+
+      /* ===================================================================
+         7. HIGH-FPS CANVAS RENDERING ENGINE (ARCS, PROJECTILES, RIPPLES)
+         =================================================================== */
+
+      function spawnAttackVisual(evt) {
+        if (!state.projection) return;
+
+        const start = state.projection([evt.origin.lon, evt.origin.lat]);
+        const end = state.projection([evt.target.lon, evt.target.lat]);
+        if (!start || !end) return;
+
+        const dx = end[0] - start[0];
+        const dy = end[1] - start[1];
+        const dist = Math.hypot(dx, dy);
+        if (dist < 4) return;
+
+        // Compute upward quadratic Bezier control point for natural ballistic curve
+        const midX = (start[0] + end[0]) / 2;
+        const midY = (start[1] + end[1]) / 2;
+        const arcLift = Math.min(dist * 0.34, 175);
+        const ctrlX = midX;
+        const ctrlY = midY - arcLift;
+
+        const cfg = THREAT_TYPES[evt.type] || THREAT_TYPES.ddos;
+
+        // Speed scaled nicely by distance
+        const durationMs = Math.max(950, Math.min(2300, 850 + dist * 2.1));
+
+        state.arcs.push({
+          type: evt.type,
+          color: cfg.color,
+          rgb: cfg.rgb,
+          x0: start[0], y0: start[1],
+          cx: ctrlX,    cy: ctrlY,
+          x1: end[0],   y1: end[1],
+          startTime: performance.now(),
+          duration: durationMs,
+          impacted: false
+        });
+
+        // Origin pulse marker
+        state.hubPulses.push({
+          x: start[0],
+          y: start[1],
+          rgb: cfg.rgb,
+          startTime: performance.now(),
+          duration: 650
+        });
+
+        // Enforce strict entity caps for sustained 60fps performance
+        if (state.arcs.length > MAX_ACTIVE_ARCS) {
+          state.arcs.splice(0, state.arcs.length - MAX_ACTIVE_ARCS);
+        }
+        if (state.hubPulses.length > 60) {
+          state.hubPulses.splice(0, state.hubPulses.length - 60);
+        }
+      }
+
+      function evalQuadBezier(x0, y0, cx, cy, x1, y1, t) {
+        const inv = 1 - t;
+        return {
+          x: inv * inv * x0 + 2 * inv * t * cx + t * t * x1,
+          y: inv * inv * y0 + 2 * inv * t * cy + t * t * y1
+        };
+      }
+
+      function renderCanvasFrame(now) {
+        const ctx = dom.ctx;
+        ctx.clearRect(0, 0, state.width, state.height);
+
+        // 1. Draw subtle ambient data center hub nodes
+        if (state.projection) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+          for (let i = 0; i < GLOBAL_HUBS.length; i++) {
+            const hub = GLOBAL_HUBS[i];
+            const pt = state.projection([hub.lon, hub.lat]);
+            if (!pt) continue;
+            ctx.beginPath();
+            ctx.arc(pt[0], pt[1], 1.9, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 2. Draw pulsing origin markers
+        for (let i = state.hubPulses.length - 1; i >= 0; i--) {
+          const p = state.hubPulses[i];
+          const progress = (now - p.startTime) / p.duration;
+          if (progress >= 1) {
+            state.hubPulses.splice(i, 1);
+            continue;
+          }
+          const alpha = (1 - progress) * 0.75;
+          const radius = 2.5 + progress * 11;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${p.rgb}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+        }
+
+        // 3. Draw animated curved attack arcs & glowing traveling projectiles
+        const tailLength = 0.28;
+        for (let i = state.arcs.length - 1; i >= 0; i--) {
+          const arc = state.arcs[i];
+
+          // Skip rendering if vector is toggled off
+          if (!state.activeVectors[arc.type]) {
+            if ((now - arc.startTime) / arc.duration > 1.35) {
+              state.arcs.splice(i, 1);
+            }
+            continue;
+          }
+
+          const rawT = (now - arc.startTime) / arc.duration;
+
+          // Trigger impact ripples once projectile reaches target
+          if (rawT >= 1 && !arc.impacted) {
+            arc.impacted = true;
+            state.ripples.push({
+              x: arc.x1,
+              y: arc.y1,
+              rgb: arc.rgb,
+              startTime: now,
+              duration: 900
+            });
+            if (state.ripples.length > MAX_ACTIVE_RIPPLES) {
+              state.ripples.shift();
+            }
+          }
+
+          // Remove arc once tail finishes fading out
+          if (rawT >= 1 + tailLength) {
+            state.arcs.splice(i, 1);
+            continue;
+          }
+
+          const headT = Math.min(1, rawT);
+          const tailT = Math.max(0, rawT - tailLength);
+
+          // Faint full trajectory guide line
+          const guideAlpha = Math.max(0, (1 - rawT) * 0.14);
+          if (guideAlpha > 0.01) {
+            ctx.beginPath();
+            ctx.moveTo(arc.x0, arc.y0);
+            ctx.quadraticCurveTo(arc.cx, arc.cy, arc.x1, arc.y1);
+            ctx.strokeStyle = `rgba(${arc.rgb}, ${guideAlpha.toFixed(3)})`;
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
+          }
+
+          // Glowing segmented comet trail along Bezier curve
+          const segments = 14;
+          const tailPos = evalQuadBezier(arc.x0, arc.y0, arc.cx, arc.cy, arc.x1, arc.y1, tailT);
+          const headPos = evalQuadBezier(arc.x0, arc.y0, arc.cx, arc.cy, arc.x1, arc.y1, headT);
+
+          const grad = ctx.createLinearGradient(tailPos.x, tailPos.y, headPos.x, headPos.y);
+          grad.addColorStop(0, `rgba(${arc.rgb}, 0)`);
+          grad.addColorStop(0.65, `rgba(${arc.rgb}, 0.55)`);
+          grad.addColorStop(1, `rgba(${arc.rgb}, 1)`);
+
+          ctx.beginPath();
+          ctx.moveTo(tailPos.x, tailPos.y);
+          for (let s = 1; s <= segments; s++) {
+            const st = tailT + ((headT - tailT) * s) / segments;
+            const pt = evalQuadBezier(arc.x0, arc.y0, arc.cx, arc.cy, arc.x1, arc.y1, st);
+            ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 2.1;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          // Bright projectile head with soft radial halo
+          if (rawT <= 1) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(headPos.x, headPos.y, 4.8, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${arc.rgb}, 0.28)`;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(headPos.x, headPos.y, 2.2, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
+        // 4. Draw expanding concentric impact ripples at targets
+        for (let i = state.ripples.length - 1; i >= 0; i--) {
+          const r = state.ripples[i];
+          const progress = (now - r.startTime) / r.duration;
+          if (progress >= 1) {
+            state.ripples.splice(i, 1);
+            continue;
+          }
+
+          // Primary outer shockwave ring
+          const alpha1 = (1 - progress) * 0.85;
+          const rad1 = 2 + progress * 22;
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, rad1, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${r.rgb}, ${alpha1.toFixed(3)})`;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+
+          // Secondary inner concentric ring
+          if (progress > 0.16) {
+            const p2 = (progress - 0.16) / 0.84;
+            const alpha2 = (1 - p2) * 0.55;
+            const rad2 = 2 + p2 * 14;
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, rad2, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(${r.rgb}, ${alpha2.toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+
+          // Impact core flash
+          if (progress < 0.25) {
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, 3.2 * (1 - progress * 4), 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 255, 255, ${(1 - progress * 4).toFixed(2)})`;
+            ctx.fill();
+          }
+        }
+
+        requestAnimationFrame(renderCanvasFrame);
+      }
+
+      /* ===================================================================
+         8. TELEMETRY INGESTION & HUD UI UPDATES
+         =================================================================== */
+
+      function ingestThreatEvent(evt) {
+        if (!evt || !THREAT_TYPES[evt.type]) return;
+        if (!state.activeVectors[evt.type]) return;
+
+        const now = Date.now();
+        state.totalAttacks += 1;
+        state.vectorCounts[evt.type] = (state.vectorCounts[evt.type] || 0) + 1;
+        state.recentTimestamps.push(now);
+
+        // Update Geo Leaderboards
+        incrementGeoStat(state.originStats, evt.origin.country, evt.origin.code);
+        incrementGeoStat(state.targetStats, evt.target.country, evt.target.code);
+
+        // Update TopoJSON hover stats
+        const oTopo = evt.origin.topoName || evt.origin.country;
+        const tTopo = evt.target.topoName || evt.target.country;
+        state.topoOriginMap.set(oTopo, (state.topoOriginMap.get(oTopo) || 0) + 1);
+        state.topoTargetMap.set(tTopo, (state.topoTargetMap.get(tTopo) || 0) + 1);
+
+        // Render Canvas Arc
+        spawnAttackVisual(evt);
+
+        // Subtle Audio Blip
+        playThreatBlip(evt.type);
+
+        // Append to Live Event Stream
+        prependLogRow(evt);
+
+        // Update Counters & Filter Pill Badges
+        dom.totalCounter.textContent = state.totalAttacks.toLocaleString();
+        dom.streamCountBadge.textContent = `${state.totalAttacks.toLocaleString()} events`;
+        updateFilterPillCount(evt.type);
+      }
+
+      function incrementGeoStat(map, country, code) {
+        const existing = map.get(country);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          map.set(country, { country, code: code || country.slice(0, 2).toUpperCase(), count: 1 });
+        }
+      }
+
+      function prependLogRow(evt) {
+        const cfg = THREAT_TYPES[evt.type];
+        const tr = document.createElement('tr');
+        tr.className = 'log-row-enter hover:bg-slate-800/40 transition-colors';
+
+        const sevStyles = {
+          CRIT: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+          HIGH: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+          MED:  'bg-sky-500/20 text-sky-300 border-sky-500/40',
+          LOW:  'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+        };
+        const sevClass = sevStyles[evt.severity] || sevStyles.MED;
+        const tsStr = evt.timestamp ? formatLogTimestamp(new Date(evt.timestamp)) : formatLogTimestamp(new Date());
+
+        tr.innerHTML = `
+          <td class="py-1.5 px-3 text-slate-400 tabular-nums whitespace-nowrap">${tsStr}</td>
+          <td class="py-1.5 px-3 whitespace-nowrap">
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold border" style="background-color: rgba(${cfg.rgb}, 0.14); color: ${cfg.color}; border-color: rgba(${cfg.rgb}, 0.35);">
+              <span class="w-1.5 h-1.5 rounded-full" style="background-color: ${cfg.color};"></span>
+              ${cfg.label}
+            </span>
+          </td>
+          <td class="py-1.5 px-3 text-slate-300 hidden sm:table-cell tabular-nums whitespace-nowrap">${escapeHtml(evt.sourceIp)}</td>
+          <td class="py-1.5 px-3 text-slate-200 whitespace-nowrap">
+            <span class="text-rose-300 font-semibold">${escapeHtml(evt.origin.code)}</span>
+            <span class="text-slate-400 hidden xl:inline">${escapeHtml(evt.origin.city)}</span>
+            <span class="text-slate-500 mx-1">&rarr;</span>
+            <span class="text-cyan-300 font-semibold">${escapeHtml(evt.target.code)}</span>
+            <span class="text-slate-400 hidden xl:inline">${escapeHtml(evt.target.city)}</span>
+          </td>
+          <td class="py-1.5 px-3 text-slate-400 hidden md:table-cell whitespace-nowrap">${escapeHtml(evt.port)}</td>
+          <td class="py-1.5 px-3 text-right whitespace-nowrap">
+            <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold border ${sevClass}">${escapeHtml(evt.severity)}</span>
+          </td>
+        `;
+
+        dom.logTbody.insertBefore(tr, dom.logTbody.firstChild);
+
+        // Trim older rows to keep DOM lightweight
+        while (dom.logTbody.children.length > MAX_LOG_ROWS) {
+          dom.logTbody.removeChild(dom.logTbody.lastChild);
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      /* ===================================================================
+         9. INTERACTIVE FILTER PILLS, LEADERBOARDS & DISTRIBUTION CHARTS
+         =================================================================== */
+
+      function buildFilterPills() {
+        dom.filterBar.innerHTML = '';
+        THREAT_KEYS.forEach(key => {
+          const cfg = THREAT_TYPES[key];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.vector = key;
+          btn.className = 'filter-pill glass-panel inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono transition cursor-pointer hover:brightness-110';
+          btn.style.borderColor = `rgba(${cfg.rgb}, 0.45)`;
+
+          btn.innerHTML = `
+            <span class="w-2 h-2 rounded-full shadow-sm" style="background-color: ${cfg.color}; box-shadow: 0 0 8px ${cfg.color};"></span>
+            <span class="text-slate-100 font-medium">${cfg.label}</span>
+            <span id="pill-count-${key}" class="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-900/90 text-slate-300 tabular-nums">0</span>
+          `;
+
+          btn.addEventListener('click', () => {
+            state.activeVectors[key] = !state.activeVectors[key];
+            if (state.activeVectors[key]) {
+              btn.classList.remove('opacity-40', 'grayscale');
+              btn.style.borderColor = `rgba(${cfg.rgb}, 0.45)`;
+            } else {
+              btn.classList.add('opacity-40', 'grayscale');
+              btn.style.borderColor = 'rgba(148, 163, 184, 0.15)';
+            }
+          });
+
+          dom.filterBar.appendChild(btn);
+        });
+      }
+
+      function updateFilterPillCount(key) {
+        const el = document.getElementById(`pill-count-${key}`);
+        if (el) el.textContent = (state.vectorCounts[key] || 0).toLocaleString();
+      }
+
+      function refreshAnalyticsPanels() {
+        // 1. Update Rolling Attacks / Sec (5-second sliding window)
+        const now = Date.now();
+        const windowMs = 5000;
+        while (state.recentTimestamps.length > 0 && now - state.recentTimestamps[0] > windowMs) {
+          state.recentTimestamps.shift();
+        }
+        const aps = state.isPaused ? 0 : (state.recentTimestamps.length / (windowMs / 1000));
+        dom.apsCounter.textContent = aps.toFixed(1);
+
+        // 2. Update UTC Clock
+        dom.utcClock.textContent = formatUtcTime(new Date());
+
+        // 3. Update Threat Distribution Stacked Bar & Breakdown
+        const total = Math.max(1, state.totalAttacks);
+        let barHtml = '';
+        let legendHtml = '';
+
+        THREAT_KEYS.forEach(key => {
+          const cfg = THREAT_TYPES[key];
+          const count = state.vectorCounts[key] || 0;
+          const pct = (count / total) * 100;
+          barHtml += `<div style="width: ${pct.toFixed(2)}%; background-color: ${cfg.color};" class="h-full transition-all duration-500"></div>`;
+          legendHtml += `
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full" style="background-color: ${cfg.color};"></span>
+                <span class="text-slate-300">${cfg.label}</span>
+              </div>
+              <div class="flex items-center gap-2 tabular-nums">
+                <span class="text-slate-400">${pct.toFixed(1)}%</span>
+                <span class="text-slate-200 font-semibold w-10 text-right">${count.toLocaleString()}</span>
+              </div>
+            </div>
+          `;
+        });
+        dom.distStackedBar.innerHTML = barHtml;
+        dom.distLegend.innerHTML = legendHtml;
+
+        // 4. Update Top Origins / Top Targets Leaderboard
+        const sourceMap = state.leaderboardTab === 'origins' ? state.originStats : state.targetStats;
+        const barColor = state.leaderboardTab === 'origins'
+          ? 'from-rose-500/80 to-pink-500'
+          : 'from-cyan-500/80 to-sky-400';
+
+        const sorted = Array.from(sourceMap.values())
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 6);
+
+        if (sorted.length === 0) return;
+
+        const maxCount = Math.max(1, sorted[0].count);
+        dom.leaderboardList.innerHTML = sorted.map((item, idx) => {
+          const widthPct = Math.max(6, (item.count / maxCount) * 100);
+          return `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[11px] font-mono">
+                <div class="flex items-center gap-1.5 truncate">
+                  <span class="text-slate-500 w-3">${idx + 1}.</span>
+                  <span class="px-1 py-0.2 rounded bg-slate-800 text-slate-300 text-[10px]">${escapeHtml(item.code)}</span>
+                  <span class="text-slate-200 truncate">${escapeHtml(item.country)}</span>
+                </div>
+                <span class="text-slate-300 font-semibold tabular-nums ml-2">${item.count.toLocaleString()}</span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+                <div class="h-full rounded-full bg-gradient-to-r ${barColor} transition-all duration-500" style="width: ${widthPct.toFixed(1)}%;"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      /* ===================================================================
+         10. TELEMETRY SOURCES (SIMULATED ENGINE + CLOUDFLARE PAGES API POLL)
+         =================================================================== */
+
+      function generateSimulatedEvent() {
+        const type = pickWeightedThreat();
+        if (!type) return null;
+
+        const originIdx = Math.floor(Math.random() * GLOBAL_HUBS.length);
+        let targetIdx = Math.floor(Math.random() * GLOBAL_HUBS.length);
+        while (targetIdx === originIdx) {
+          targetIdx = Math.floor(Math.random() * GLOBAL_HUBS.length);
+        }
+
+        const origin = GLOBAL_HUBS[originIdx];
+        const target = GLOBAL_HUBS[targetIdx];
+        const cfg = THREAT_TYPES[type];
+        const port = cfg.ports[Math.floor(Math.random() * cfg.ports.length)];
+
+        return {
+          id: `sim_${Date.now()}_${Math.floor(Math.random() * 9999)}`,
+          type,
+          sourceIp: generateSourceIp(origin.ipPrefix),
+          origin,
+          target,
+          port,
+          severity: pickSeverity(type),
+          timestamp: new Date().toISOString()
+        };
+      }
+
+      function scheduleNextSimulatedEvent() {
+        clearTimeout(state.simTimerId);
+        if (state.feedMode !== 'simulated') return;
+
+        const preset = INTENSITY_PRESETS[state.intensity] || INTENSITY_PRESETS[2];
+        const delay = preset.minDelay + Math.random() * (preset.maxDelay - preset.minDelay);
+
+        state.simTimerId = setTimeout(() => {
+          if (!state.isPaused && state.feedMode === 'simulated') {
+            const evt = generateSimulatedEvent();
+            if (evt) ingestThreatEvent(evt);
+          }
+          scheduleNextSimulatedEvent();
+        }, delay);
+      }
+
+      async function pollCustomApi() {
+        if (state.isPaused || state.feedMode !== 'custom') return;
+        try {
+          const response = await fetch(state.apiUrl, {
+            headers: { 'Accept': 'application/json' },
+            cache: 'no-store'
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+          const payload = await response.json();
+
+          const events = Array.isArray(payload) ? payload : (Array.isArray(payload.events) ? payload.events : null);
+          if (!events) throw new Error('JSON must contain an "events" array');
+
+          // Stagger incoming events slightly across the poll interval for smooth visualization
+          events.forEach((rawEvt, idx) => {
+            const stagger = Math.min(idx * 180, state.apiIntervalMs * 0.85);
+            setTimeout(() => {
+              if (!state.isPaused && state.feedMode === 'custom') {
+                ingestThreatEvent(normalizeExternalEvent(rawEvt));
+              }
+            }, stagger);
+          });
+
+          setApiModalStatus(`Connected: received ${events.length} event(s) from ${state.apiUrl}`, 'success');
+        } catch (err) {
+          setApiModalStatus(`Endpoint error (${state.apiUrl}): ${err.message}`, 'error');
+        }
+      }
+
+      function normalizeExternalEvent(raw) {
+        const validType = THREAT_TYPES[raw.type] ? raw.type : 'ddos';
+        return {
+          id: raw.id || `ext_${Date.now()}`,
+          type: validType,
+          sourceIp: raw.sourceIp || '0.0.0.0',
+          origin: {
+            city: raw.origin?.city || 'Unknown',
+            country: raw.origin?.country || 'Unknown',
+            topoName: raw.origin?.topoName || raw.origin?.country || 'Unknown',
+            code: raw.origin?.code || '??',
+            lat: Number(raw.origin?.lat ?? 0),
+            lon: Number(raw.origin?.lon ?? 0)
+          },
+          target: {
+            city: raw.target?.city || 'Unknown',
+            country: raw.target?.country || 'Unknown',
+            topoName: raw.target?.topoName || raw.target?.country || 'Unknown',
+            code: raw.target?.code || '??',
+            lat: Number(raw.target?.lat ?? 0),
+            lon: Number(raw.target?.lon ?? 0)
+          },
+          port: raw.port || 'TCP/443',
+          severity: raw.severity || 'HIGH',
+          timestamp: raw.timestamp || new Date().toISOString()
+        };
+      }
+
+      function startFeedEngine() {
+        clearTimeout(state.simTimerId);
+        clearInterval(state.apiTimerId);
+
+        if (state.feedMode === 'simulated') {
+          dom.feedModeIndicator.textContent = 'SIMULATED TELEMETRY';
+          scheduleNextSimulatedEvent();
+        } else {
+          dom.feedModeIndicator.textContent = `API: ${state.apiUrl}`;
+          pollCustomApi();
+          state.apiTimerId = setInterval(pollCustomApi, state.apiIntervalMs);
+        }
+      }
+
+      /* ===================================================================
+         11. EVENT LISTENERS & UI INTERACTIONS
+         =================================================================== */
+
+      function setApiModalStatus(msg, variant) {
+        dom.apiStatusMsg.textContent = msg;
+        dom.apiStatusMsg.classList.remove(
+          'hidden',
+          'bg-emerald-500/10', 'text-emerald-300', 'border-emerald-500/30',
+          'bg-rose-500/10', 'text-rose-300', 'border-rose-500/30'
+        );
+        if (variant === 'success') {
+          dom.apiStatusMsg.classList.add('bg-emerald-500/10', 'text-emerald-300', 'border-emerald-500/30');
+        } else {
+          dom.apiStatusMsg.classList.add('bg-rose-500/10', 'text-rose-300', 'border-rose-500/30');
+        }
+      }
+
+      function updateIntensityUI(val) {
+        state.intensity = Number(val);
+        const label = INTENSITY_PRESETS[state.intensity].label;
+        dom.intensitySlider.value = state.intensity;
+        dom.intensityLabel.textContent = label;
+        dom.btnMobileRate.textContent = `RATE: ${label}`;
+      }
+
+      function bindUiEvents() {
+        // Pause / Resume
+        dom.btnPause.addEventListener('click', () => {
+          state.isPaused = !state.isPaused;
+          dom.iconPause.classList.toggle('hidden', state.isPaused);
+          dom.iconPlay.classList.toggle('hidden', !state.isPaused);
+          dom.labelPause.textContent = state.isPaused ? 'Resume' : 'Pause';
+
+          if (state.isPaused) {
+            dom.statusLabel.textContent = 'PAUSED';
+            dom.statusBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+            dom.statusDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400';
+          } else {
+            dom.statusLabel.textContent = 'LIVE';
+            dom.statusBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+            dom.statusDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping';
+          }
+        });
+
+        // Intensity Slider (Desktop)
+        dom.intensitySlider.addEventListener('input', e => {
+          updateIntensityUI(e.target.value);
+        });
+
+        // Mobile Rate Quick Cycler
+        dom.btnMobileRate.addEventListener('click', () => {
+          const next = state.intensity >= 3 ? 1 : state.intensity + 1;
+          updateIntensityUI(next);
+        });
+
+        // Audio Alerts Toggle
+        dom.btnAudio.addEventListener('click', () => {
+          state.audioEnabled = !state.audioEnabled;
+          dom.iconAudioOff.classList.toggle('hidden', state.audioEnabled);
+          dom.iconAudioOn.classList.toggle('hidden', !state.audioEnabled);
+          dom.btnAudio.classList.toggle('text-sky-300', state.audioEnabled);
+          dom.btnAudio.classList.toggle('border-sky-400/40', state.audioEnabled);
+          if (state.audioEnabled) {
+            playThreatBlip('exploit');
+            showToast('Audio synth alerts enabled');
+          } else {
+            showToast('Audio alerts muted');
+          }
+        });
+
+        // Wallboard Mode Toggle
+        dom.btnWallboard.addEventListener('click', () => {
+          state.wallboardMode = !state.wallboardMode;
+          document.body.classList.toggle('wallboard-mode', state.wallboardMode);
+          dom.labelWallboard.textContent = state.wallboardMode ? 'Exit Wallboard' : 'Wallboard';
+          dom.btnWallboard.classList.toggle('border-sky-400/50', state.wallboardMode);
+          dom.btnWallboard.classList.toggle('text-sky-300', state.wallboardMode);
+          updateProjectionAndSize();
+        });
+
+        // Leaderboard Tabs
+        dom.tabOrigins.addEventListener('click', () => {
+          state.leaderboardTab = 'origins';
+          dom.tabOrigins.className = 'px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 font-semibold transition cursor-pointer';
+          dom.tabTargets.className = 'px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 transition cursor-pointer';
+          refreshAnalyticsPanels();
+        });
+
+        dom.tabTargets.addEventListener('click', () => {
+          state.leaderboardTab = 'targets';
+          dom.tabTargets.className = 'px-2 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 font-semibold transition cursor-pointer';
+          dom.tabOrigins.className = 'px-2 py-0.5 rounded-md text-slate-400 hover:text-slate-200 transition cursor-pointer';
+          refreshAnalyticsPanels();
+        });
+
+        // Event Stream Controls
+        dom.btnClearLog.addEventListener('click', () => {
+          dom.logTbody.innerHTML = '';
+        });
+
+        dom.btnToggleStream.addEventListener('click', () => {
+          state.streamCollapsed = !state.streamCollapsed;
+          dom.streamBody.classList.toggle('hidden', state.streamCollapsed);
+          dom.btnToggleStream.textContent = state.streamCollapsed ? 'EXPAND' : 'COLLAPSE';
+          updateProjectionAndSize();
+        });
+
+        // Data Source Modal Open / Close
+        const openModal = () => {
+          dom.modal.classList.remove('hidden');
+          dom.modal.classList.add('flex');
+        };
+        const closeModal = () => {
+          dom.modal.classList.add('hidden');
+          dom.modal.classList.remove('flex');
+        };
+
+        dom.btnDatasource.addEventListener('click', openModal);
+        dom.btnCloseModal.addEventListener('click', closeModal);
+        dom.btnCancelModal.addEventListener('click', closeModal);
+        dom.modal.addEventListener('click', e => {
+          if (e.target === dom.modal) closeModal();
+        });
+
+        // Radio switch for Simulated vs Custom JSON Endpoint
+        document.querySelectorAll('input[name="feedMode"]').forEach(radio => {
+          radio.addEventListener('change', e => {
+            const isCustom = e.target.value === 'custom';
+            dom.customEndpointFields.classList.toggle('opacity-50', !isCustom);
+            dom.customEndpointFields.classList.toggle('pointer-events-none', !isCustom);
+          });
+        });
+
+        // Apply Data Source Configuration
+        dom.btnApplyDatasource.addEventListener('click', () => {
+          const selected = document.querySelector('input[name="feedMode"]:checked').value;
+          state.feedMode = selected;
+
+          if (selected === 'custom') {
+            const url = dom.apiUrlInput.value.trim() || '/api/threats';
+            const interval = Math.max(1000, Math.min(60000, Number(dom.apiIntervalInput.value) || 3000));
+            state.apiUrl = url;
+            state.apiIntervalMs = interval;
+            dom.apiUrlInput.value = url;
+            dom.apiIntervalInput.value = interval;
+            showToast(`Switched to live endpoint: ${url}`);
+          } else {
+            dom.apiStatusMsg.classList.add('hidden');
+            showToast('Switched to simulated telemetry');
+          }
+
+          startFeedEngine();
+          closeModal();
+        });
+
+        // Copy JSON Schema (iframe-safe execCommand fallback)
+        dom.btnCopySchema.addEventListener('click', () => {
+          const text = dom.jsonSchemaCode.textContent;
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.select();
+          try {
+            document.execCommand('copy');
+            showToast('JSON schema copied to clipboard');
+          } catch (err) {
+            showToast('Unable to copy automatically');
+          }
+          document.body.removeChild(textarea);
+        });
+
+        // Responsive Window Resize Handler (debounced)
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+          clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(updateProjectionAndSize, 100);
+        });
+      }
+
+      /* ===================================================================
+         12. INITIALIZATION BOOTSTRAP
+         =================================================================== */
+
+      function init() {
+        buildFilterPills();
+        bindUiEvents();
+        updateProjectionAndSize();
+        loadWorldAtlas();
+
+        // Start 60FPS Canvas Animation Loop
+        requestAnimationFrame(renderCanvasFrame);
+
+        // Start Analytics & Clock Refresh Loop (500ms)
+        refreshAnalyticsPanels();
+        setInterval(refreshAnalyticsPanels, 500);
+
+        // Seed a quick initial burst of 5 arcs so the map looks immediately alive
+        for (let i = 0; i < 5; i++) {
+          setTimeout(() => {
+            const evt = generateSimulatedEvent();
+            if (evt) ingestThreatEvent(evt);
+          }, i * 180);
+        }
+
+        // Start continuous telemetry feed
+        startFeedEngine();
+      }
+
+      window.addEventListener('load', init);
+    })();
+  </script>
+</body>
+</html>
